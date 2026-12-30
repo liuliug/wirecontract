@@ -96,6 +96,36 @@ def test_split_magic_across_chunks() -> None:
     assert r2.frames[0].sequence == 3
 
 
+def test_assembly_timeout_exact_boundaries() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    frame = codec.encode("SET_LEVEL", 4, {"level": 42})
+    split = 4
+    timeout_ms = contract.frame.assembly_timeout_ms  # 20
+
+    # At timeout_ms - 1 (19ms): partial frame is still alive and completes cleanly.
+    p_before = StreamParser(contract.frame)
+    assert p_before.feed(frame[:split], now_ms=0).frames == ()
+    res_before = p_before.feed(frame[split:], now_ms=timeout_ms - 1)
+    assert len(res_before.frames) == 1
+    assert res_before.frames[0].sequence == 4
+    assert res_before.issues == ()
+
+    # At exactly timeout_ms (20ms): matches C99 `(now - start) >= timeout_ms` expiry.
+    p_at = StreamParser(contract.frame)
+    assert p_at.feed(frame[:split], now_ms=0).frames == ()
+    res_at = p_at.feed(frame[split:], now_ms=timeout_ms)
+    assert res_at.frames == ()
+    assert any(i.code == "ASSEMBLY_TIMEOUT" for i in res_at.issues)
+
+    # At timeout_ms + 1 (21ms): stale candidate must NOT resurrect.
+    p_after = StreamParser(contract.frame)
+    assert p_after.feed(frame[:split], now_ms=0).frames == ()
+    res_after = p_after.feed(frame[split:], now_ms=timeout_ms + 1)
+    assert res_after.frames == ()
+    assert any(i.code == "ASSEMBLY_TIMEOUT" for i in res_after.issues)
+
+
 @settings(max_examples=80, deadline=None)
 @given(
     seq=st.integers(min_value=0, max_value=65535),

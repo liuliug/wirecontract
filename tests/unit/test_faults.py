@@ -83,3 +83,21 @@ def test_deadline_exact_arrival_precedes_timeout() -> None:
     assert resp is not None
     assert ft.clock.now_ms() == 50
     ft.close()
+
+
+def test_future_delayed_rx_does_not_overshoot_caller_deadline() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    base = VirtualLoopback(contract)
+    ft = FaultInjectingTransport(
+        base,
+        (FaultRule(direction="rx", nth=1, action="delay", delay_ms=100),),
+    )
+    ft.open()
+    ft.send(codec.encode("ENABLE", 1, {}))
+    assert ft.recv(60) is None
+    assert ft.clock.now_ms() == 60
+    late = ft.recv(120)
+    assert late is not None
+    assert ft.clock.now_ms() == 100
+    ft.close()

@@ -1,0 +1,40 @@
+{
+  "crc_check": {
+    "algorithm": "crc16-ccitt-false",
+    "input_ascii": "123456789",
+    "expected_u16": 10673,
+    "expected_hex": "29B1"
+  },
+  "frames": [
+    {
+      "name": "ENABLE",
+      "sequence": 1,
+      "fields": {},
+      "hex": "A5 5A 00 00 01 00 01 1D 36"
+    },
+    {
+      "name": "SET_LEVEL",
+      "sequence": 2,
+      "fields": { "level": 37 },
+      "hex": "A5 5A 01 00 02 00 03 25 4C 87"
+    },
+    {
+      "name": "ACK",
+      "sequence": 1,
+      "fields": { "code": 0 },
+      "hex": "A5 5A 01 00 01 00 80 00 9C 26"
+    },
+    {
+      "name": "QUERY_STATE",
+      "sequence": 3,
+      "fields": {},
+      "hex": "A5 5A 00 00 03 00 04 D8 08"
+    },
+    {
+      "name": "STATUS",
+      "sequence": 3,
+      "fields": { "mode": 1, "level": 37, "apply_count": 2 },
+      "hex": "A5 5A 04 00 03 00 81 01 25 02 00 7E A9"
+    }
+  ]
+}

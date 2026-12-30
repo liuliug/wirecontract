@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wirecontract.dev/schemas/v1alpha1.schema.json",
+  "title": "WireContract v1alpha1 Contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "frame",
+    "messages",
+    "retry",
+    "idempotency",
+    "state_machine",
+    "scenarios"
+  ],
+  "properties": {
+    "schema_version": { "const": "v1alpha1" },
+    "name": { "type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9._-]+$" },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "magic_hex",
+        "byte_order",
+        "max_payload",
+        "assembly_timeout_ms",
+        "length",
+        "sequence",
+        "opcode",
+        "checksum"
+      ],
+      "properties": {
+        "magic_hex": { "type": "string", "minLength": 2 },
+        "byte_order": { "const": "little" },
+        "max_payload": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "assembly_timeout_ms": { "type": "integer", "minimum": 1, "maximum": 60000 },
+        "length": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "counts"],
+          "properties": {
+            "type": { "const": "u16" },
+            "counts": { "const": "payload_bytes" }
+          }
+        },
+        "sequence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "u16" }
+          }
+        },
+        "opcode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": { "const": "u8" }
+          }
+        },
+        "checksum": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "byte_order", "covers"],
+          "properties": {
+            "algorithm": { "const": "crc16-ccitt-false" },
+            "byte_order": { "const": "little" },
+            "covers": {
+              "const": ["length", "sequence", "opcode", "payload"]
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["opcode", "kind", "fields"],
+        "properties": {
+          "opcode": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "kind": { "enum": ["command", "response"] },
+          "response": { "type": "string", "minLength": 1 },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "type": { "enum": ["u8", "u16", "u32", "i8", "i16", "i32", "bytes"] },
+                "length": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "min": { "type": "integer" },
+                "max": { "type": "integer" },
+                "enum": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": { "type": "integer" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout_ms", "max_retries", "sequence_policy", "retry_on"],
+      "properties": {
+        "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 60000 },
+        "max_retries": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "sequence_policy": { "const": "reuse" },
+        "retry_on": { "const": "timeout" }
+      }
+    },
+    "idempotency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "key",
+        "cache_entries",
+        "duplicate_policy",
+        "conflict_policy",
+        "conflict_ack"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "key": { "const": "sequence" },
+        "cache_entries": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "duplicate_policy": { "const": "replay_response" },
+        "conflict_policy": { "const": "reject" },
+        "conflict_ack": { "type": "string", "minLength": 1 }
+      }
+    },
+    "state_machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "initial_status",
+        "observed_by",
+        "state_field",
+        "effect_counter_field",
+        "state_codes",
+        "default_reject",
+        "transitions"
+      ],
+      "properties": {
+        "initial": { "type": "string", "minLength": 1 },
+        "initial_status": {
+          "type": "object",
+          "additionalProperties": { "type": "integer" }
+        },
+        "observed_by": { "type": "string", "minLength": 1 },
+        "state_field": { "type": "string", "minLength": 1 },
+        "effect_counter_field": { "type": "string", "minLength": 1 },
+        "state_codes": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "integer" }
+        },
+        "default_reject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ack"],
+          "properties": {
+            "ack": { "type": "string", "minLength": 1 }
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "command", "to", "ack", "effect_delta"],
+            "properties": {
+              "from": { "type": "string", "minLength": 1 },
+              "command": { "type": "string", "minLength": 1 },
+              "to": { "type": "string", "minLength": 1 },
+              "ack": { "type": "string", "minLength": 1 },
+              "effect_delta": { "type": "integer", "minimum": 0 },
+              "status_fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "oneOf": [
+                    { "type": "integer" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["from_request"],
+                      "properties": {
+                        "from_request": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "steps"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "faults": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["direction", "nth", "action"],
+              "properties": {
+                "direction": { "enum": ["tx", "rx"] },
+                "nth": { "type": "integer", "minimum": 1 },
+                "action": { "enum": ["drop", "delay", "duplicate", "flip", "truncate", "noise"] },
+                "delay_ms": { "type": "integer", "minimum": 0 },
+                "copies": { "type": "integer", "minimum": 1, "maximum": 10 },
+                "spacing_ms": { "type": "integer", "minimum": 0 },
+                "offset": { "type": "integer", "minimum": 0 },
+                "mask": { "type": "integer", "minimum": 0, "maximum": 255 },
+                "keep": { "type": "integer", "minimum": 0 },
+                "hex": { "type": "string" }
+              },
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": { "properties": { "action": { "const": "drop" } } },
+                  "then": { "not": { "anyOf": [
+                    { "required": ["delay_ms"] },
+                    { "required": ["copies"] },
+                    { "required": ["spacing_ms"] },
+                    { "required": ["offset"] },
+                    { "required": ["mask"] },
+                    { "required": ["keep"] },
+                    { "required": ["hex"] }
+                  ] } }
+                },
+                {
+                  "if": { "properties": { "action": { "const": "delay" } } },
+                  "then": { "required": ["delay_ms"] }
+                },
+                {
+                  "if": { "properties": { "action": { "const": "duplicate" } } },
+                  "then": { "required": ["copies", "spacing_ms"] }
+                },
+                {
+                  "if": { "properties": { "action": { "const": "flip" } } },
+                  "then": { "required": ["offset", "mask"] }
+                },
+                {
+                  "if": { "properties": { "action": { "const": "truncate" } } },
+                  "then": { "required": ["keep"] }
+                },
+                {
+                  "if": { "properties": { "action": { "const": "noise" } } },
+                  "then": { "required": ["hex"] }
+                }
+              ]
+            }
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["request"],
+                  "properties": {
+                    "request": { "type": "string", "minLength": 1 },
+                    "fields": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          { "type": "integer" },
+                          { "type": "string" }
+                        ]
+                      }
+                    },
+                    "expect_fields": {
+                      "type": "object",
+                      "additionalProperties": { "type": "integer" }
+                    },
+                    "expect_attempts": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["repeat_last"],
+                  "properties": {
+                    "repeat_last": { "const": true },
+                    "expect_fields": {
+                      "type": "object",
+                      "additionalProperties": { "type": "integer" }
+                    },
+                    "expect_attempts": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

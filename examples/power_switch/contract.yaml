@@ -1,0 +1,200 @@
+schema_version: "v1alpha1"
+name: power-switch
+
+frame:
+  magic_hex: "A5 5A"
+  byte_order: little
+  max_payload: 64
+  assembly_timeout_ms: 20
+
+  length:
+    type: u16
+    counts: payload_bytes
+
+  sequence:
+    type: u16
+
+  opcode:
+    type: u8
+
+  checksum:
+    algorithm: crc16-ccitt-false
+    byte_order: little
+    covers:
+      - length
+      - sequence
+      - opcode
+      - payload
+
+messages:
+  ENABLE:
+    opcode: 0x01
+    kind: command
+    fields: []
+    response: ACK
+
+  DISABLE:
+    opcode: 0x02
+    kind: command
+    fields: []
+    response: ACK
+
+  SET_LEVEL:
+    opcode: 0x03
+    kind: command
+    fields:
+      - name: level
+        type: u8
+        min: 0
+        max: 100
+    response: ACK
+
+  QUERY_STATE:
+    opcode: 0x04
+    kind: command
+    fields: []
+    response: STATUS
+
+  ACK:
+    opcode: 0x80
+    kind: response
+    fields:
+      - name: code
+        type: u8
+        enum:
+          OK: 0
+          INVALID_STATE: 1
+          SEQ_CONFLICT: 2
+
+  STATUS:
+    opcode: 0x81
+    kind: response
+    fields:
+      - name: mode
+        type: u8
+        enum:
+          "OFF": 0
+          "ON": 1
+      - name: level
+        type: u8
+        min: 0
+        max: 100
+      - name: apply_count
+        type: u16
+
+retry:
+  timeout_ms: 50
+  max_retries: 2
+  sequence_policy: reuse
+  retry_on: timeout
+
+idempotency:
+  commands:
+    - ENABLE
+    - DISABLE
+    - SET_LEVEL
+  key: sequence
+  cache_entries: 16
+  duplicate_policy: replay_response
+  conflict_policy: reject
+  conflict_ack: SEQ_CONFLICT
+
+state_machine:
+  initial: "OFF"
+  initial_status:
+    mode: 0
+    level: 0
+    apply_count: 0
+  observed_by: STATUS
+  state_field: mode
+  effect_counter_field: apply_count
+  state_codes:
+    "OFF": 0
+    "ON": 1
+  default_reject:
+    ack: INVALID_STATE
+  transitions:
+    - from: "OFF"
+      command: ENABLE
+      to: "ON"
+      ack: OK
+      effect_delta: 1
+      status_fields:
+        level: 0
+    - from: "ON"
+      command: SET_LEVEL
+      to: "ON"
+      ack: OK
+      effect_delta: 1
+      status_fields:
+        level:
+          from_request: level
+    - from: "ON"
+      command: DISABLE
+      to: "OFF"
+      ack: OK
+      effect_delta: 1
+      status_fields:
+        level: 0
+
+scenarios:
+  - id: happy_path
+    steps:
+      - request: ENABLE
+      - request: SET_LEVEL
+        fields:
+          level: 37
+      - request: QUERY_STATE
+        expect_fields:
+          mode: 1
+          level: 37
+          apply_count: 2
+      - request: DISABLE
+      - request: QUERY_STATE
+        expect_fields:
+          mode: 0
+          level: 0
+          apply_count: 3
+
+  - id: lost_ack
+    faults:
+      - direction: rx
+        nth: 2
+        action: drop
+    steps:
+      - request: ENABLE
+      - request: SET_LEVEL
+        fields:
+          level: 37
+        expect_attempts: 2
+      - request: QUERY_STATE
+        expect_fields:
+          mode: 1
+          level: 37
+          apply_count: 2
+
+  - id: duplicate
+    steps:
+      - request: ENABLE
+      - request: SET_LEVEL
+        fields:
+          level: 50
+      - repeat_last: true
+      - request: QUERY_STATE
+        expect_fields:
+          mode: 1
+          level: 50
+          apply_count: 2
+
+  - id: invalid_transition
+    steps:
+      - request: SET_LEVEL
+        fields:
+          level: 50
+        expect_fields:
+          code: 1
+      - request: QUERY_STATE
+        expect_fields:
+          mode: 0
+          level: 0
+          apply_count: 0

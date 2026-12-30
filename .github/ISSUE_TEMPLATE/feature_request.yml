@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a new capability, adapter, or contract specification extension.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Real-world problem
+      description: What protocol testing failure or maintenance bottleneck does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Describe the minimal interface or contract change you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

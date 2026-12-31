@@ -45,9 +45,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ball-pounding/wirecontract"
-Repository = "https://github.com/ball-pounding/wirecontract"
-Issues = "https://github.com/ball-pounding/wirecontract/issues"
+Homepage = "https://github.com/liuliug/wirecontract"
+Repository = "https://github.com/liuliug/wirecontract"
+Issues = "https://github.com/liuliug/wirecontract/issues"
 
 [project.scripts]
 wirecontract = "wirecontract.cli:main"

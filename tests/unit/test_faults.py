@@ -101,3 +101,70 @@ def test_future_delayed_rx_does_not_overshoot_caller_deadline() -> None:
     assert late is not None
     assert ft.clock.now_ms() == 100
     ft.close()
+
+
+def test_zero_delay_duplicate_does_not_loop_or_rematch() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    base = VirtualLoopback(contract)
+    ft = FaultInjectingTransport(
+        base,
+        (FaultRule(direction="tx", nth=1, action="duplicate", copies=2, spacing_ms=0),),
+    )
+    ft.open()
+    ft.send(codec.encode("ENABLE", 1, {}))
+    # All 3 copies (original + 2 zero-delay duplicates) deliver at t=0 without re-matching.
+    responses = [ft.recv(10), ft.recv(10), ft.recv(10)]
+    assert all(r is not None for r in responses)
+    assert ft.recv(10) is None
+    assert len(ft.triggered_rule_indices) == 1
+    assert base.device.status["apply_count"] == 1
+    ft.close()
+
+
+def test_same_timestamp_events_preserve_insertion_order() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    base = VirtualLoopback(contract)
+    ft = FaultInjectingTransport(
+        base,
+        (
+            FaultRule(direction="rx", nth=1, action="delay", delay_ms=20),
+            FaultRule(direction="rx", nth=2, action="delay", delay_ms=20),
+        ),
+    )
+    ft.open()
+    ft.send(codec.encode("ENABLE", 1, {}))
+    ft.send(codec.encode("QUERY_STATE", 2, {}))
+
+    first = ft.recv(50)
+    second = ft.recv(50)
+    assert first is not None and second is not None
+    assert first[6] == 0x80  # ACK inserted before STATUS at identical due_ms=20
+    assert second[6] == 0x81  # STATUS
+    ft.close()
+
+
+def test_delayed_tx_producing_earlier_rx_than_pending_delayed_rx() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    base = VirtualLoopback(contract)
+    ft = FaultInjectingTransport(
+        base,
+        (
+            FaultRule(direction="rx", nth=1, action="delay", delay_ms=40),
+            FaultRule(direction="tx", nth=2, action="delay", delay_ms=10),
+        ),
+    )
+    ft.open()
+    ft.send(codec.encode("ENABLE", 1, {}))  # rx #1 delayed to 40ms
+    ft.send(codec.encode("QUERY_STATE", 2, {}))  # tx #2 delayed to 10ms -> rx #2 at 10ms
+
+    first = ft.recv(50)
+    first_t = ft.clock.now_ms()
+    second = ft.recv(50)
+    second_t = ft.clock.now_ms()
+    assert first is not None and second is not None
+    assert first_t == 10 and first[6] == 0x81
+    assert second_t == 40 and second[6] == 0x80
+    ft.close()

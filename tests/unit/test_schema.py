@@ -63,3 +63,9 @@ def test_reject_payload_exceeding_max_payload() -> None:
     text = EXAMPLE.read_text(encoding="utf-8").replace("max_payload: 64", "max_payload: 2")
     with pytest.raises(ContractValidationError, match="exceeds max_payload"):
         load_contract_yaml(text)
+
+
+def test_reject_boolean_where_integer_required() -> None:
+    text = EXAMPLE.read_text(encoding="utf-8").replace("timeout_ms: 50", "timeout_ms: true")
+    with pytest.raises(ContractValidationError, match="Schema error"):
+        load_contract_yaml(text)

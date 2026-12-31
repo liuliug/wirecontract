@@ -14,6 +14,7 @@ from wirecontract.errors import TransportError
 from wirecontract.reference import UINT32_MAX
 
 _HEADER_STRUCT = struct.Struct("<IH")
+_MAX_BRIDGE_RESP_LEN = 4096
 
 
 class SubprocessTransport:
@@ -76,6 +77,14 @@ class SubprocessTransport:
                         self._read_queue.put(None)
                         return
                     next_wake, resp_len = _HEADER_STRUCT.unpack(hdr)
+                    if resp_len > _MAX_BRIDGE_RESP_LEN:
+                        self._read_queue.put(
+                            TransportError(
+                                f"Subprocess response length {resp_len} exceeds bridge limit "
+                                f"{_MAX_BRIDGE_RESP_LEN}"
+                            )
+                        )
+                        return
                     payload = b""
                     if resp_len > 0:
                         raw = _read_exact(stdout, resp_len)
@@ -149,9 +158,13 @@ class SubprocessTransport:
     def _exchange(self, now_ms: int, data: bytes) -> tuple[bytes, int]:
         if self._proc is None or self._proc.stdin is None:
             raise TransportError("SubprocessTransport is not open")
+        if now_ms < 0 or now_ms >= UINT32_MAX:
+            raise TransportError(
+                f"Virtual time {now_ms} ms out of supported u32 bridge range [0, {UINT32_MAX - 1}]"
+            )
         if len(data) > 0xFFFF:
             raise TransportError(f"Chunk length {len(data)} exceeds bridge u16 limit")
-        packet = _HEADER_STRUCT.pack(now_ms & UINT32_MAX, len(data)) + data
+        packet = _HEADER_STRUCT.pack(now_ms, len(data)) + data
         try:
             self._proc.stdin.write(packet)
             self._proc.stdin.flush()
@@ -193,6 +206,6 @@ def _read_exact(stream: object, size: int) -> bytes | None:
         if not chunk:
             if not buf:
                 return None
-            return None
+            raise TransportError(f"Truncated subprocess read ({len(buf)}/{size} bytes before EOF)")
         buf.extend(chunk)
     return bytes(buf)

@@ -126,6 +126,28 @@ def test_assembly_timeout_exact_boundaries() -> None:
     assert any(i.code == "ASSEMBLY_TIMEOUT" for i in res_after.issues)
 
 
+def test_partial_reads_do_not_reset_deadline_and_resync_gets_fresh_deadline() -> None:
+    contract = load_contract_file(EXAMPLE)
+    codec = FrameCodec(contract)
+    parser = StreamParser(contract.frame)
+    frame = codec.encode("SET_LEVEL", 5, {"level": 12})
+    timeout_ms = contract.frame.assembly_timeout_ms
+
+    # Start candidate at t=10 -> deadline 30.
+    assert parser.feed(frame[:3], now_ms=10).frames == ()
+    assert parser.next_deadline_ms == 10 + timeout_ms
+
+    # Arrival of more partial bytes at t=15 must NOT push out deadline.
+    assert parser.feed(frame[3:5], now_ms=15).frames == ()
+    assert parser.next_deadline_ms == 10 + timeout_ms
+
+    # Truncated frame followed immediately by a fresh partial valid frame expires old one
+    # and assigns a NEW deadline anchored at t=35.
+    res = parser.feed(frame[:3], now_ms=35)
+    assert any(i.code == "ASSEMBLY_TIMEOUT" for i in res.issues)
+    assert parser.next_deadline_ms == 35 + timeout_ms
+
+
 @settings(max_examples=80, deadline=None)
 @given(
     seq=st.integers(min_value=0, max_value=65535),
